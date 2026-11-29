@@ -349,6 +349,7 @@ jobs:
           print(f'Using Data seed volume UUID {value} for the shipping kernel')
           PY
           scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-dby_w09 --no-deps \
+            --dtb ../uefi-dby_w09/Resources/DTBs/dby_w09.dtb \
             --data-ramdisk "../UniXNU/$RUN_DIR/data.dbr" \
             --gpu-addon "../UniXNU/$RUN_DIR/gpuaddon.bin" \
             --owner-trust-cache "../UniXNU/$RUN_DIR/owner-trust.bundle"
