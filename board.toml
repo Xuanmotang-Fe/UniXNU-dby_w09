@@ -385,6 +385,7 @@ kernel_args = [
   "dby-touch-fw=W2599Z1100",
 
   "dby-touch-se=1",
+  "dby-touch-dump=1",
   # CPU 频率投票（package/CpuFreqProbe.cpp 读 sheng-cpufreq=，来自官方同 SoC 板 alioth）。
   # 2 -> 3 之前先把历史写清楚：这一项从 uit1 起就在参数里，但本树从来没有链进读它的代码，
   # 调用点 LegacyDisplayProbe.cpp:922 命中的是 LinkStubs.c:99 的 weak 空桩——也就是说八个核
@@ -508,7 +509,7 @@ kernel_args = [
   "offline-legacy-transfer=1",
   "offline-legacy-cpu-present=1",
   "offline-legacy-phase=4",
-  "offline-mobile-graphics-client=1",
+  "offline-mobile-graphics-client=0",
   "offline-hid-home=1",
   "offline-hid-input=1",
   "offline-key-events=1",
@@ -588,7 +589,7 @@ kernel_args = [
   # install 会自己提前返回，但 cryptex 的 OS 视图正是由这里创建，缺了它 dyld 共享缓存在用户态不可见，
   # 每次 exec 都报 shared_region: vm_shared_region_start_address() failed（诊断页 [cryptex os] stage=0）。
   # 少 7 字节（19 -> 12），字节账同时受益。
-  "gpu-addon=1",
+  "gpu-addon=0",
   # 2026-11-06 boot-ui-focus4=SpringBoard 让位给 -enable_kprintf_spam（27 换 21，仍进 1000 门）。
   # 唯一读者 package/BootProcessProbe.c:116-118：它把 targets[4] 从默认的 runningboardd 改成
   # SpringBoard 并给槽 4 打开 trace。SpringBoard 本来就在默认表的槽 2 且 trace_slot[2] 已经是 1
@@ -739,7 +740,7 @@ kernel_args = [
   # the A740 service personality, which scripts/build-adreno650.py:108-125 excludes on purpose the same
   # way the reference recipe does; it is not what feeds Metal. What that exclusion costs is the service
   # layer (NativeAdrenoService, GmuService, Gpu/Pwrup/Firmware), not the accelerator path.
-  "sheng-gpu-metal=1",
+  "sheng-gpu-metal=0",
   # sheng-dpu-scanout is deliberately absent: this is the pre-scanout argument table (54 args / 971
   # bytes, the same table the sheng-fb-gpu=0 round ran), and it is also what the official dby-w09 port
   # ships - UniXNU-src docs/devices/dby-w09.md:348, "no vsync-driven swap accounting and no
