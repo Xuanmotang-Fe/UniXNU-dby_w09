@@ -7,11 +7,13 @@ Minimal preflight for the DBY-W09 (SM8250) UEFI port. It verifies:
   - memory descriptors are 4 KiB aligned and non-overlapping
   - the Binaries/dby_w09 vendor inputs referenced by the .inc files are present
 This is the dby_w09 analogue of sheng's check-sheng.py, trimmed to what the
-bring-up stage 2 -> 3 actually needs (no DTB/stock-firmware cross-check yet).
+bring-up stage 2 -> 3 actually needs. It also stages the pinned firmware DTB
+for the boot image.
 """
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import tomllib
 
@@ -23,11 +25,12 @@ uefi_root = Path(os.environ.get('UNIXNU_UEFI') or 'uefi-dby_w09')
 PLATFORM = uefi_root / 'Platforms/Huawei/dby_w09Pkg'
 CONFIG = uefi_root / 'Resources/Configs/dby_w09.toml'
 DTB = Path('build/dby_w09/dby_w09.dtb')
+DTB_SOURCE = uefi_root / 'Resources/DTBs/dby_w09.dtb'
 
 
 def rows_from_memory_map(source: Path):
     """Parse EFI_MEMORY_REGION_DESCRIPTOR rows out of MemoryMapLib.c."""
-    text = source.read_text()
+    text = source.read_text(encoding='utf-8')
     return [(m[1], int(m[2], 16), int(m[3], 16), m[4])
             for m in re.finditer(
                 r'\{"([^"]+)"\s*,\s*(0x[0-9a-fA-F]+)\s*,\s*(0x[0-9a-fA-F]+)\s*,'
@@ -36,6 +39,13 @@ def rows_from_memory_map(source: Path):
 
 if __name__ == '__main__':
     errors = []
+
+    if not DTB_SOURCE.is_file():
+        errors.append(f'Firmware DTB missing: {DTB_SOURCE}')
+    else:
+        DTB.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(DTB_SOURCE, DTB)
+        print(f'firmware DTB copied: {DTB} ({DTB.stat().st_size} bytes)')
 
     memory_map_path = PLATFORM / 'Library/MemoryMapLib/MemoryMapLib.c'
     if not memory_map_path.is_file():
@@ -55,7 +65,7 @@ if __name__ == '__main__':
     # Silicon/Silicium/SiliciumPkg/Library/MemoryInitPeiLib/MemoryInitPei.c skips register
     # regions before its EndAddress test, so flagging one would reject a table the tablet
     # already boots with.
-    dsc_text = (PLATFORM / 'dby_w09.dsc').read_text() if (PLATFORM / 'dby_w09.dsc').is_file() else ''
+    dsc_text = (PLATFORM / 'dby_w09.dsc').read_text(encoding='utf-8') if (PLATFORM / 'dby_w09.dsc').is_file() else ''
     system_base = re.search(r'PcdSystemMemoryBase\|(0x[0-9a-fA-F]+)', dsc_text)
     ram_floor = int(system_base.group(1), 16) if system_base else 0
     checked = [(name, base, size) for name, base, size, _ in rows if base >= ram_floor]
@@ -71,7 +81,7 @@ if __name__ == '__main__':
     if not config_path.is_file():
         print(f'note: {config_path} is absent, so the FD descriptor was not compared')
     else:
-        config = tomllib.loads(config_path.read_text())
+        config = tomllib.loads(config_path.read_text(encoding='utf-8'))
         fd = config.get('uefi_fd', {})
         fd_base = fd.get('base')
         fd_size = fd.get('size')
@@ -87,7 +97,7 @@ if __name__ == '__main__':
     # UEFI Stack descriptor vs dsc PcdCPUCoresStackBase
     dsc_path = PLATFORM / 'dby_w09.dsc'
     if dsc_path.is_file():
-        dsc = dsc_path.read_text()
+        dsc = dsc_path.read_text(encoding='utf-8')
         stack = re.search(r'PcdCPUCoresStackBase\|(0x[0-9a-fA-F]+)', dsc)
         if stack and not any(n == 'UEFI Stack' and a == int(stack[1], 16)
                              for n, a, _, _ in rows):
@@ -98,7 +108,7 @@ if __name__ == '__main__':
     inc_dir = PLATFORM / 'Include'
     if inc_dir.is_dir():
         for inc in inc_dir.glob('*.inc'):
-            dependencies.update(re.findall(r'Binaries/dby_w09/[^\s}]+', inc.read_text()))
+            dependencies.update(re.findall(r'Binaries/dby_w09/[^\s}]+', inc.read_text(encoding='utf-8')))
     missing = sorted(p for p in dependencies if not (uefi_root / p).is_file())
 
     result = {

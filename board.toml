@@ -269,6 +269,12 @@ include_dirs = ["soc:dts"]
 # 列了 Gic-Spurious，导致 unixnu build firmware 产出比作者少 5 个补丁的 FD 且不报错。
 # 顺序照 build_uefi.py 的 5 个在前、板级的 Gic 在后。
 # ---------------------------------------------------------------------------
+[bootimg]
+# unixnu release reads this path relative to the assembled build tree. The
+# firmware preflight copies the tracked UEFI DTB here before packaging.
+dtb = "build/dby_w09/dby_w09.dtb"
+
+# ---------------------------------------------------------------------------
 [firmware]
 config = "dby_w09"                 # Resources/Configs/dby_w09.toml
 dsc = "Platforms/Huawei/dby_w09Pkg/dby_w09.dsc"
