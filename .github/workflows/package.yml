@@ -125,6 +125,32 @@ jobs:
         run: |
           font="$UNIXNU_UEFI/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/Font.h"
           [ -r "$font" ] || { echo "::error::BootProgress firmware font missing: $font"; exit 1; }
+      - name: bootstrap cache identity
+        id: bootstrap-key
+        working-directory: UniXNU
+        run: |
+          set -euo pipefail
+          seed="out/dby-w09/$OS_PROFILE/dby_w09/runtime/data.dbr"
+          inputs="out/dby-w09/$OS_PROFILE/dby_w09/runtime/inputs.json"
+          if [ ! -f "$seed" ] || [ ! -f "$inputs" ]; then
+            echo 'seed-ready=false' >> "$GITHUB_OUTPUT"
+            echo "key=bootstrap-v2-no-seed-${GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          device=$(git -C ../device rev-parse HEAD)
+          core=$(git rev-parse HEAD)
+          uefi=$(git -C ../uefi-dby_w09 rev-parse HEAD)
+          defconfig=$(shasum -a 256 ../device/configs/dby_w09_bootstrap_defconfig | cut -d' ' -f1)
+          helper=$(shasum -a 256 scripts/build-owner-systemos-policy.py | cut -d' ' -f1)
+          seed_inputs=$(cat "$seed" "$inputs" | shasum -a 256 | cut -d' ' -f1)
+          key="bootstrap-v2-${OS_PROFILE}-${device:0:16}-${core:0:16}-${uefi:0:16}-${defconfig:0:16}-${helper:0:16}-${seed_inputs:0:16}"
+          printf 'seed-ready=true\nkey=%s\n' "$key" >> "$GITHUB_OUTPUT"
+          echo "bootstrap cache key: $key"
+      - uses: actions/cache/restore@v4
+        id: bootstrap-cache
+        with:
+          path: bootstrap-cache
+          key: ${{ steps.bootstrap-key.outputs.key }}
       - name: tools
         run: |
           # glslang is what build-turnip-darwin.py asks for by name ("glslangValidator is required
@@ -283,6 +309,39 @@ jobs:
             echo '::error::No preserved Data seed; set init_data=true for a first-install seed.'
             exit 1
           fi
+          cache_root="$GITHUB_WORKSPACE/bootstrap-cache"
+          if [[ "${{ steps.bootstrap-cache.outputs.cache-hit }}" == "true" ]]; then
+            if data_uuid=$(python3 - "$cache_root" <<'PY'
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
+          if manifest.get('schema') != 1:
+              raise SystemExit('unsupported bootstrap cache schema')
+          for name, expected in manifest['files'].items():
+              path = root / name
+              if not path.is_file():
+                  raise SystemExit(f'missing bootstrap cache file: {name}')
+              actual = hashlib.sha256(path.read_bytes()).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f'bootstrap cache hash mismatch: {name}')
+          print(manifest['data_volume_uuid'])
+          PY
+            ); then
+              echo "Using validated bootstrap cache (Data UUID $data_uuid)"
+              mkdir -p "$shipping_tree/build/xnu-prelink" "$shipping_tree/build/display-analysis" "$shipping_work/runtime"
+              cp "$cache_root"/prelink/* "$shipping_tree/build/xnu-prelink/"
+              cp "$cache_root"/runtime/* "$shipping_work/runtime/"
+              cp "$cache_root"/display-analysis/mobile-graphics-legacy-abi.json \
+                 "$shipping_tree/build/display-analysis/mobile-graphics-legacy-abi.json"
+              printf 'DATA_VOLUME_UUID=%s\n' "$data_uuid" >> "$GITHUB_ENV"
+              ./unixnu defconfig dby_w09_defconfig -D ../device
+              ./unixnu tree -D ../device
+              ./unixnu build kernel -D ../device
+              exit 0
+            fi
+            echo 'Bootstrap cache failed validation; rebuilding it.'
+            rm -rf "$cache_root"
+          fi
           args=(build kernel runtime -D ../device)
           if [ -f "$shipping_seed" ]; then
             args+=(--data-ramdisk "$shipping_seed")
@@ -324,6 +383,36 @@ jobs:
           # The bootstrap pass intentionally links before archive builders run. Build the shipping
           # configuration after those archives and the prelink candidates are in place.
           ./unixnu build kernel -D ../device
+          rm -rf "$cache_root"
+          mkdir -p "$cache_root/prelink" "$cache_root/runtime" "$cache_root/display-analysis"
+          cp "$prelink"/*-candidate.macho "$cache_root/prelink/"
+          cp "$prelink"/*-candidate.json "$cache_root/prelink/"
+          cp "$shipping_work/runtime/gpuaddon.bin" "$cache_root/runtime/"
+          cp "$shipping_work/runtime/owner-trust.bundle" "$cache_root/runtime/"
+          cp "$shipping_work/runtime/generated.json" "$cache_root/runtime/"
+          cp "$shipping_tree/build/display-analysis/mobile-graphics-legacy-abi.json" \
+             "$cache_root/display-analysis/"
+          python3 - "$cache_root" "$data_uuid" <<'PY'
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          names = [
+              *sorted(p.relative_to(root).as_posix() for p in (root / 'prelink').iterdir()),
+              *sorted(p.relative_to(root).as_posix() for p in (root / 'runtime').iterdir()),
+              'display-analysis/mobile-graphics-legacy-abi.json',
+          ]
+          files = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
+          (root / 'manifest.json').write_text(json.dumps({
+              'schema': 1,
+              'data_volume_uuid': sys.argv[2],
+              'files': files,
+          }, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+          PY
+      - name: save bootstrap cache
+        if: ${{ success() && steps.bootstrap-key.outputs.seed-ready == 'true' && steps.bootstrap-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: bootstrap-cache
+          key: ${{ steps.bootstrap-key.outputs.key }}
       - name: package
         working-directory: device
         env:

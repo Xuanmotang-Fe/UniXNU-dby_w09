@@ -37,6 +37,8 @@ Runs **#37, #39–#55, #58–#63** ended without an assigned runner or any execu
 
 Run #67 took about 42 minutes from runner setup to the BootProgress failure. Firmware checkout took about 3 minutes, tool installation about 1 minute 20 seconds, and signed root input preparation about 4 minutes 27 seconds. From bootstrap start to completion of runtime inputs took about **27 minutes 25 seconds**, including about **25 minutes** in the runtime builder. XNU compile-record generation and the subsequent archive checks took about **5 minutes** before BootProgress failed. These timings describe one run.
 
+Run [46217000438](https://github.com/bangbang0822/UniXNU-dby_w09/actions/runs/46217000438) is the pre-cache validation of the DTB fix. The package workflow's bootstrap step was still the current cold path when this optimization was added; the workflow now keys reusable candidates and runtime inputs by the device/core/UEFI revisions, bootstrap defconfig, policy helper and Data seed inputs, then verifies every restored file before skipping that step. A cache miss keeps the existing cold path.
+
 ## Faster iteration
 
 1. Run the inexpensive checks first. The workflow now restores and checks the Data seed before firmware checkout or tool installation. It checks the firmware font immediately after firmware checkout. On an already failed job, a missing addon is reported as a warning so the upload step does not obscure the first error. On a successful job the addon is still required. WSL verified workflow ordering, shell syntax, missing-input failures and a successful font check against the local checkout. The next dispatch will exercise the reordered checks on macOS.
