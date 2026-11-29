@@ -138,7 +138,7 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     *why = "GPT entries CRC";
     return false;
   }
-  static const char wanted[] = "userdata";
+  static const char wanted[] = "UniXNU";
   bool found = false;
   for (uint32_t index = 0; index < count; index++) {
     const uint8_t *entry = gScratch + index * 128;
@@ -164,7 +164,7 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     }
     if (match) {
       if (found) {
-        *why = "duplicate userdata partition";
+        *why = "duplicate root partition";
         return false;
       }
       layout->userdataFirst = le64 (entry + 32);
@@ -176,15 +176,28 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     }
   }
   if (!found || layout->userdataLast < layout->userdataFirst) {
-    *why = "no userdata partition";
+    *why = "no root partition";
     return false;
+  }
+  // This unit keeps its root volume in its own 50 GiB partition, not in the factory userdata
+  // entry, and the Data store and log windows are placed at the END of this range: refuse any
+  // other identity so a window can never land in another partition.
+  {
+    static const uint8_t kRootGuid[16] = {
+      0x86, 0xb6, 0x1f, 0xd0, 0x4c, 0xc5, 0x4f, 0x4b, 0xbd, 0x34, 0x71, 0x6d, 0xa9, 0x20, 0x4c, 0x38,
+    };
+    if (memcmp (layout->uniqueGuid, kRootGuid, 16) != 0 ||
+        layout->userdataFirst != 4478464ULL || layout->userdataLast != 17585663ULL) {
+      *why = "root partition identity or LBA range";
+      return false;
+    }
   }
   gRootDiagnostic.first = layout->userdataFirst;
   gRootDiagnostic.last = layout->userdataLast;
   gRootDiagnostic.stage = "root manifest";
   // First block of the partition: manifest if the root image was flashed, ext4 otherwise.
   if (hostRead4k (0, layout->userdataFirst, 1, gScratch) != kIOReturnSuccess) {
-    *why = "userdata first block read";
+    *why = "root first block read";
     return false;
   }
   layout->magic0 = le32 (gScratch);
